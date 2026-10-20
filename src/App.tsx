@@ -21,7 +21,7 @@ type Task = {
 };
 
 type NavItem = { label: string; icon: typeof LayoutDashboard; group?: string };
-type CustomPage = { id: string; title: string; icon: string; color: string; quote: string; content: string; parent_id?: string | null; cover_image_path?: string | null; coverImageUrl?: string | null }; 
+type CustomPage = { id: string; title: string; icon: string; color: string; quote: string; content: string; parent_id?: string | null; cover_image_path?: string | null; cover_position_x: number; cover_position_y: number; coverImageUrl?: string | null }; 
 const pageColors = [
   { name: "Cream", value: "#FAF7F0" }, { name: "Blush", value: "#F3DDE1" },
   { name: "Sage", value: "#DDE8D9" }, { name: "Lavender", value: "#E8E1F3" },
@@ -87,7 +87,7 @@ const inspirationItems = [
   { title: "Quiet moments", source: "Coleção guardada", color: "inspire-three", label: "MOODBOARD" },
 ];
 
-type DbPage = { id: string; workspace_id: string; parent_id: string | null; title: string; icon: string; color: string; quote: string; content: string; cover_image_path?: string | null };
+type DbPage = { id: string; workspace_id: string; parent_id: string | null; title: string; icon: string; color: string; quote: string; content: string; cover_image_path?: string | null; cover_position_x?: number | null; cover_position_y?: number | null };
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -188,15 +188,15 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
     if (!supabase) return;
     let alive = true;
     const loadPages = async () => {
-      const { data, error } = await supabase!.from("pages").select("id, workspace_id, parent_id, title, icon, color, quote, content, cover_image_path").eq("workspace_id", workspaceId).order("created_at", { ascending: true });
+      const { data, error } = await supabase!.from("pages").select("id, workspace_id, parent_id, title, icon, color, quote, content, cover_image_path, cover_position_x, cover_position_y").eq("workspace_id", workspaceId).order("created_at", { ascending: true });
       if (!alive) return;
       if (error) { setPageSyncMessage(`Erro a carregar páginas: ${error.message}`); setPagesLoading(false); return; }
       if (data && data.length === 0) {
         const defaults = starterPages.map(({ id: _id, ...page }) => ({ ...page, workspace_id: workspaceId, parent_id: null }));
-        const inserted = await supabase!.from("pages").insert(defaults).select("id, workspace_id, parent_id, title, icon, color, quote, content, cover_image_path");
+        const inserted = await supabase!.from("pages").insert(defaults).select("id, workspace_id, parent_id, title, icon, color, quote, content, cover_image_path, cover_position_x, cover_position_y");
         if (inserted.error) setPageSyncMessage(`Não foi possível criar as páginas iniciais: ${inserted.error.message}`);
-        else if (alive) setPages(await Promise.all((inserted.data ?? []).map(async (p: DbPage) => ({ id: p.id, parent_id: p.parent_id, title: p.title, icon: p.icon, color: p.color, quote: p.quote, content: p.content, cover_image_path: p.cover_image_path ?? null, coverImageUrl: await getPageCoverUrl(p.cover_image_path) }))));
-      } else setPages(await Promise.all((data ?? []).map(async (p: DbPage) => ({ id: p.id, parent_id: p.parent_id, title: p.title, icon: p.icon, color: p.color, quote: p.quote, content: p.content, cover_image_path: p.cover_image_path ?? null, coverImageUrl: await getPageCoverUrl(p.cover_image_path) }))));
+        else if (alive) setPages(await Promise.all((inserted.data ?? []).map(async (p: DbPage) => ({ id: p.id, parent_id: p.parent_id, title: p.title, icon: p.icon, color: p.color, quote: p.quote, content: p.content, cover_image_path: p.cover_image_path ?? null, cover_position_x: p.cover_position_x ?? 50, cover_position_y: p.cover_position_y ?? 50, coverImageUrl: await getPageCoverUrl(p.cover_image_path) }))));
+      } else setPages(await Promise.all((data ?? []).map(async (p: DbPage) => ({ id: p.id, parent_id: p.parent_id, title: p.title, icon: p.icon, color: p.color, quote: p.quote, content: p.content, cover_image_path: p.cover_image_path ?? null, cover_position_x: p.cover_position_x ?? 50, cover_position_y: p.cover_position_y ?? 50, coverImageUrl: await getPageCoverUrl(p.cover_image_path) }))));
       setPagesLoading(false);
     };
     void loadPages();
@@ -455,9 +455,9 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
     if (!supabase) return;
     if (pageCoverFile && !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(pageCoverFile.type)) { notify("Escolhe uma imagem JPG, PNG, WebP ou GIF."); return; }
     if (pageCoverFile && pageCoverFile.size > 8 * 1024 * 1024) { notify("A imagem deve ter no máximo 8 MB."); return; }
-    const { data, error } = await supabase.from("pages").insert({ workspace_id: workspaceId, parent_id: null, title, icon: pageIcon, color: pageColor, quote: "A little space for what matters.", content: "Start writing your ideas here…", cover_image_path: null }).select("id, title, icon, color, quote, content, parent_id, cover_image_path").single();
+    const { data, error } = await supabase.from("pages").insert({ workspace_id: workspaceId, parent_id: null, title, icon: pageIcon, color: pageColor, quote: "A little space for what matters.", content: "Start writing your ideas here…", cover_image_path: null, cover_position_x: 50, cover_position_y: 50 }).select("id, title, icon, color, quote, content, parent_id, cover_image_path, cover_position_x, cover_position_y").single();
     if (error || !data) { notify(`Não foi possível criar a página: ${error?.message ?? "erro desconhecido"}`); return; }
-    const page: CustomPage = { ...data, cover_image_path: data.cover_image_path ?? null, coverImageUrl: null };
+    const page: CustomPage = { ...data, cover_image_path: data.cover_image_path ?? null, cover_position_x: data.cover_position_x ?? 50, cover_position_y: data.cover_position_y ?? 50, coverImageUrl: null };
     setPages((current) => [...current, page]);
     setActivePageId(page.id);
     setActiveNav(page.title);
@@ -594,14 +594,14 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
         {pageSyncMessage && <div className="sync-warning">{pageSyncMessage}</div>}
         {pagesLoading && <div className="sync-warning">A sincronizar páginas partilhadas…</div>}
         {activePage && <div className="custom-page-content">
-          <div className="custom-page-cover" style={{ background: activePage.color, ...(activePage.coverImageUrl ? { backgroundImage: `linear-gradient(180deg, #00000008 45%, #00000035 100%), url("${activePage.coverImageUrl}")`, backgroundSize: "cover", backgroundPosition: "center" } : {}) }}>
+          <div className="custom-page-cover" style={{ background: activePage.color, ...(activePage.coverImageUrl ? { backgroundImage: `linear-gradient(180deg, #00000008 45%, #00000035 100%), url("${activePage.coverImageUrl}")`, backgroundSize: "cover", backgroundPosition: `${activePage.cover_position_x ?? 50}% ${activePage.cover_position_y ?? 50}%` } : {}) }}>
             <span className="custom-page-cover-icon">{activePage.icon}</span>
             <span className="cover-label">{activePage.coverImageUrl ? "YOUR COVER" : "YOUR PAGE"}</span>
           </div>
           <div className="custom-page-editor">
             <div className="custom-page-toolbar"><span><BookOpen size={15}/> Custom page</span><button className="delete-page-button" onClick={deleteActivePage}><Trash2 size={14}/> Delete page</button></div>
             <input className="page-title-input" aria-label="Título da página" value={activePage.title} onChange={(e) => updateActivePage({ title: e.target.value })} />
-            <div className="page-customization"><label><span><Paintbrush size={14}/> Cover colour</span><div className="page-color-options">{pageColors.map((color) => <button key={color.value} type="button" aria-label={color.name} title={color.name} className={`page-color-swatch ${activePage.color === color.value ? "selected" : ""}`} style={{ background: color.value }} onClick={() => updateActivePage({ color: color.value })}/>)}</div></label><div className="cover-upload-row"><label className="cover-upload-button"><Image size={15}/>{coverBusy ? "A carregar imagem…" : activePage.coverImageUrl ? "Alterar imagem" : "Carregar imagem do PC"}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={coverBusy} onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadPageCover(activePage.id, file); e.currentTarget.value = ""; }}/></label>{activePage.coverImageUrl && <button type="button" className="cover-remove-button" onClick={() => void removePageCover()}>Remover capa</button>}<span className="cover-upload-hint">JPG, PNG, WebP ou GIF · Máx. 8 MB</span></div></div>
+            <div className="page-customization"><label><span><Paintbrush size={14}/> Cover colour</span><div className="page-color-options">{pageColors.map((color) => <button key={color.value} type="button" aria-label={color.name} title={color.name} className={`page-color-swatch ${activePage.color === color.value ? "selected" : ""}`} style={{ background: color.value }} onClick={() => updateActivePage({ color: color.value })}/>)}</div></label><div className="cover-upload-row"><label className="cover-upload-button"><Image size={15}/>{coverBusy ? "A carregar imagem…" : activePage.coverImageUrl ? "Alterar imagem" : "Carregar imagem do PC"}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={coverBusy} onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadPageCover(activePage.id, file); e.currentTarget.value = ""; }}/></label>{activePage.coverImageUrl && <button type="button" className="cover-remove-button" onClick={() => void removePageCover()}>Remover capa</button>}<span className="cover-upload-hint">JPG, PNG, WebP ou GIF · Máx. 8 MB</span></div>{activePage.coverImageUrl && <div className="cover-position-controls"><label>Posição horizontal <strong>{activePage.cover_position_x ?? 50}%</strong><input type="range" min="0" max="100" value={activePage.cover_position_x ?? 50} onChange={(e) => updateActivePage({ cover_position_x: Number(e.target.value) })}/></label><label>Posição vertical <strong>{activePage.cover_position_y ?? 50}%</strong><input type="range" min="0" max="100" value={activePage.cover_position_y ?? 50} onChange={(e) => updateActivePage({ cover_position_y: Number(e.target.value) })}/></label><button type="button" className="cover-remove-button" onClick={() => { updateActivePage({ cover_position_x: 50, cover_position_y: 50 }); }}>Centrar imagem</button></div>}</div>
             <label className="page-field-label">QUOTE / PAGE INTRODUCTION<input value={activePage.quote} onChange={(e) => updateActivePage({ quote: e.target.value })} placeholder="A quote for this page…" /></label>
             <label className="page-field-label page-content-label">YOUR CONTENT<textarea value={activePage.content} onChange={(e) => updateActivePage({ content: e.target.value })} placeholder="Write ideas, plans, lists and notes…" /></label>
             <div className="page-save-note"><CheckCircle2 size={14}/> Alterações guardadas na base de dados partilhada.</div>
