@@ -12,7 +12,14 @@ import {
 } from "lucide-react";
 import "./App.css";
 
-type Task = { id: number; title: string; time?: string; done: boolean; tag?: string };
+type Task = {
+  id: string;
+  title: string;
+  time?: string;
+  done: boolean;
+  tag?: string;
+};
+
 type NavItem = { label: string; icon: typeof LayoutDashboard; group?: string };
 type CustomPage = { id: string; title: string; icon: string; color: string; quote: string; content: string }; 
 const pageColors = [
@@ -37,11 +44,35 @@ const navItems: NavItem[] = [
   { label: "Finances", icon: Wallet },
 ];
 
-const initialTasks: Task[] = [
-  { id: 1, title: "Rever ideias para o fim de semana", time: "Hoje · 11:30", done: false, tag: "Pessoal" },
-  { id: 2, title: "Organizar referências do moodboard", time: "Hoje · 15:00", done: false, tag: "Studio" },
-  { id: 3, title: "Confirmar alojamento da próxima viagem", time: "Hoje · 18:00", done: true, tag: "Viagens" },
-  { id: 4, title: "Rever orçamento mensal", time: "Amanhã", done: false, tag: "Finanças" },
+const initialTasks = [
+  {
+    title: "Rever ideias para o fim de semana",
+    time_label: "Hoje · 11:30",
+    done: false,
+    tag: "Pessoal",
+    seed_key: "initial-1",
+  },
+  {
+    title: "Organizar referências do moodboard",
+    time_label: "Hoje · 15:00",
+    done: false,
+    tag: "Studio",
+    seed_key: "initial-2",
+  },
+  {
+    title: "Confirmar alojamento da próxima viagem",
+    time_label: "Hoje · 18:00",
+    done: true,
+    tag: "Viagens",
+    seed_key: "initial-3",
+  },
+  {
+    title: "Rever orçamento mensal",
+    time_label: "Amanhã",
+    done: false,
+    tag: "Finanças",
+    seed_key: "initial-4",
+  },
 ];
 
 const initialProjects = [
@@ -183,7 +214,8 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
     }).subscribe();
     return () => { alive = false; void supabase!.removeChannel(channel); };
   }, [workspaceId]);
-  const [tasks, setTasks] = useState(initialTasks);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [tasksLoading, setTasksLoading] = useState(true);
   const [newTask, setNewTask] = useState("");
   const [showAddTask, setShowAddTask] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -207,17 +239,206 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
     window.setTimeout(() => setToast(""), 2400);
   };
 
-  const toggleTask = (id: number) => {
-    setTasks((current) => current.map((task) => task.id === id ? { ...task, done: !task.done } : task));
+  useEffect(() => {
+  if (!supabase) {
+    setTasksLoading(false);
+    return;
+  }
+
+  let alive = true;
+
+  const loadTasks = async () => {
+    const { data, error } = await supabase!
+      .from("tasks")
+      .select("id, title, time_label, done, tag, seed_key")
+      .eq("workspace_id", workspaceId)
+      .order("created_at", { ascending: false });
+
+    if (!alive) return;
+
+    if (error) {
+      console.error("Erro ao carregar tarefas:", error.message);
+      setTasksLoading(false);
+      return;
+    }
+
+    // Criar tarefas iniciais apenas se o espaço estiver vazio.
+    if (data && data.length === 0) {
+      const { error: seedError } = await supabase!
+        .from("tasks")
+        .upsert(
+          initialTasks.map((task) => ({
+            ...task,
+            workspace_id: workspaceId,
+          })),
+          {
+            onConflict: "workspace_id,seed_key",
+            ignoreDuplicates: true,
+          }
+        );
+
+      if (seedError) {
+        console.error(
+          "Erro ao criar tarefas iniciais:",
+          seedError.message
+        );
+      }
+
+      if (!alive) return;
+
+      // Voltar a consultar para obter os IDs gerados pela base de dados.
+      const { data: refreshed, error: refreshError } = await supabase!
+        .from("tasks")
+        .select("id, title, time_label, done, tag, seed_key")
+        .eq("workspace_id", workspaceId)
+        .order("created_at", { ascending: false });
+
+      if (refreshError) {
+        console.error(
+          "Erro ao atualizar tarefas:",
+          refreshError.message
+        );
+        setTasksLoading(false);
+        return;
+      }
+      
+      {tasksLoading ? (
+        <p className="task-loading">A carregar tarefas...</p>
+      ) : null}
+      
+      if (alive) {
+        setTasks(
+          (refreshed ?? []).map((task) => ({
+            id: task.id,
+            title: task.title,
+            time: task.time_label,
+            done: task.done,
+            tag: task.tag ?? undefined,
+          }))
+        );
+      }
+    } else {
+      setTasks(
+        (data ?? []).map((task) => ({
+          id: task.id,
+          title: task.title,
+          time: task.time_label,
+          done: task.done,
+          tag: task.tag ?? undefined,
+        }))
+      );
+    }
+
+    if (alive) setTasksLoading(false);
   };
 
-  const addTask = () => {
+  void loadTasks();
+
+  const channel = supabase
+    .channel(`tasks-${workspaceId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "tasks",
+        filter: `workspace_id=eq.${workspaceId}`,
+      },
+      () => {
+        void loadTasks();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    alive = false;
+    void supabase!.removeChannel(channel);
+  };
+}, [workspaceId]);
+
+  const toggleTask = async (id: string) => {
+  if (!supabase) return;
+
+  const task = tasks.find((item) => item.id === id);
+  if (!task) return;
+
+  const nextDone = !task.done;
+
+  const { data, error } = await supabase
+    .from("tasks")
+    .update({
+      done: nextDone,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .eq("workspace_id", workspaceId)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    console.error("Erro ao atualizar tarefa:", error.message);
+    notify(`Erro ao guardar tarefa: ${error.message}`);
+    return;
+  }
+
+  if (!data) {
+    notify("A tarefa não foi atualizada. Verifica as permissões.");
+    return;
+  }
+
+  setTasks((current) =>
+    current.map((item) =>
+      item.id === id ? { ...item, done: nextDone } : item
+    )
+  );
+};
+
+  const addTask = async () => {
     const title = newTask.trim();
-    if (!title) return;
-    setTasks((current) => [{ id: Date.now(), title, time: "Sem data", done: false, tag: "Nova tarefa" }, ...current]);
+
+    if (!title || !supabase) return;
+
+    const { data: userData, error: userError } =
+      await supabase.auth.getUser();
+
+    if (userError || !userData.user) {
+      notify("Não foi possível identificar a tua conta.");
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("tasks")
+      .insert({
+        workspace_id: workspaceId,
+        title,
+        time_label: "Sem data",
+        done: false,
+        tag: "Nova tarefa",
+        created_by: userData.user.id,
+      })
+      .select("id, title, time_label, done, tag")
+      .single();
+
+    if (error) {
+      console.error("Erro ao criar tarefa:", error.message);
+      notify(`Erro ao guardar tarefa: ${error.message}`);
+      return;
+    }
+
+    setTasks((current) => [
+      {
+        id: data.id,
+        title: data.title,
+        time: data.time_label,
+        done: data.done,
+        tag: data.tag ?? undefined,
+      },
+      ...current,
+    ]);
+
     setNewTask("");
     setShowAddTask(false);
-    notify("Tarefa adicionada");
+    notify("Tarefa guardada");
   };
 
 
