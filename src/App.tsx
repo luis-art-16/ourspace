@@ -453,6 +453,8 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
     const title = pageName.trim();
     if (!title) return;
     if (!supabase) return;
+    if (pageCoverFile && !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(pageCoverFile.type)) { notify("Escolhe uma imagem JPG, PNG, WebP ou GIF."); return; }
+    if (pageCoverFile && pageCoverFile.size > 8 * 1024 * 1024) { notify("A imagem deve ter no máximo 8 MB."); return; }
     const { data, error } = await supabase.from("pages").insert({ workspace_id: workspaceId, parent_id: null, title, icon: pageIcon, color: pageColor, quote: "A little space for what matters.", content: "Start writing your ideas here…", cover_image_path: null }).select("id, title, icon, color, quote, content, parent_id, cover_image_path").single();
     if (error || !data) { notify(`Não foi possível criar a página: ${error?.message ?? "erro desconhecido"}`); return; }
     const page: CustomPage = { ...data, cover_image_path: data.cover_image_path ?? null, coverImageUrl: null };
@@ -477,6 +479,7 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
     if (!allowedTypes.includes(file.type)) { notify("Escolhe uma imagem JPG, PNG, WebP ou GIF."); return; }
     if (file.size > 8 * 1024 * 1024) { notify("A imagem deve ter no máximo 8 MB."); return; }
     setCoverBusy(true);
+    const previousPath = pages.find(page => page.id === pageId)?.cover_image_path ?? null;
     const path = `${workspaceId}/${pageId}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
     const { error: uploadError } = await supabase.storage.from("page-covers").upload(path, file, { contentType: file.type, upsert: false });
     if (uploadError) { setCoverBusy(false); notify(`Erro ao carregar imagem: ${uploadError.message}`); return; }
@@ -484,6 +487,7 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
     if (saveError) { await supabase.storage.from("page-covers").remove([path]); setCoverBusy(false); notify(`Imagem carregada, mas não foi possível guardar a capa: ${saveError.message}`); return; }
     const coverImageUrl = await getPageCoverUrl(path);
     setPages(current => current.map(page => page.id === pageId ? { ...page, cover_image_path: path, coverImageUrl } : page));
+    if (previousPath) { const { error: cleanupError } = await supabase.storage.from("page-covers").remove([previousPath]); if (cleanupError) console.warn("Capa anterior não removida do Storage:", cleanupError.message); }
     setCoverBusy(false); notify("Capa guardada e partilhada!");
   };
   const removePageCover = async () => {
