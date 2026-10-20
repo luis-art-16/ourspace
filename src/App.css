@@ -331,3 +331,21 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .auth-message { padding: 10px 12px; border-radius: 10px; background: #f6ebcb; color: #655536 !important; font-size: 13px; overflow-wrap: anywhere; }
 .auth-hint { font-size: 12px; }
 .sync-warning { margin: 12px 28px 0; padding: 10px 13px; border-radius: 10px; background: #f6ebcb; color: #655536; font-size: 13px; overflow-wrap: anywhere; }
+
+
+/* Page cover uploads */
+.cover-upload-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.cover-upload-button { position: relative; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #e7dcd7; border-radius: 10px; background: #fffaf7; color: #916f70; padding: 10px 13px; font-size: 11px; font-weight: 700; cursor: pointer; }
+.cover-upload-button:hover { background: #f8eeee; }
+.cover-upload-button input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.cover-remove-button { border: 0; background: transparent; color: #a46e70; padding: 8px; font-size: 11px; cursor: pointer; }
+.cover-upload-hint { display: block; width: 100%; color: #a39b91; font-size: 10px; font-weight: 400; letter-spacing: 0; line-height: 1.5; }
+.cover-upload-preview { display: block; width: 100%; max-height: 150px; object-fit: cover; border-radius: 10px; margin-top: 6px; border: 1px solid #eee8e1; }
+.custom-page-cover { background-size: cover; background-position: center; }
+
+.cover-position-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; width: 100%; padding: 14px; border: 1px solid #eee8e1; border-radius: 12px; background: #fffaf7; }
+.cover-position-controls label { display: flex; flex-direction: column; align-items: stretch; gap: 8px; color: #918981; font-size: 11px; }
+.cover-position-controls label strong { color: #916f70; font-size: 11px; }
+.cover-position-controls input[type="range"] { width: 100%; accent-color: #c99b9d; cursor: pointer; }
+.cover-position-controls > button { justify-self: start; }
+@media (max-width: 520px) { .cover-position-controls { grid-template-columns: 1fr; } }
