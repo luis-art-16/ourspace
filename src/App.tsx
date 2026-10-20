@@ -20,6 +20,15 @@ type Task = {
   tag?: string;
 };
 
+type WorkspaceNote = {
+  id: string;
+  title: string;
+  content: string;
+  color: string;
+  created_at?: string;
+  updated_at?: string;
+};
+
 type NavItem = { label: string; icon: typeof LayoutDashboard; group?: string };
 type CustomPage = { id: string; title: string; icon: string; color: string; quote: string; content: string }; 
 const pageColors = [
@@ -230,6 +239,133 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
   const [toast, setToast] = useState("");
   const [quickNote, setQuickNote] = useState("Ideias para tornar o próximo fim de semana especial…");
   const [noteSaved, setNoteSaved] = useState(false);
+  const [workspaceNotes, setWorkspaceNotes] = useState<WorkspaceNote[]>([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [noteTitleDraft, setNoteTitleDraft] = useState("");
+  const [noteContentDraft, setNoteContentDraft] = useState("");
+  const [noteColorDraft, setNoteColorDraft] = useState("#F6EBCB");
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [notesError, setNotesError] = useState("");
+
+  const selectedWorkspaceNote = workspaceNotes.find((note) => note.id === selectedNoteId) ?? null;
+
+  useEffect(() => {
+    if (!supabase) return;
+    let alive = true;
+    const loadWorkspaceNotes = async () => {
+      setNotesLoading(true);
+      const { data, error } = await supabase!
+        .from("workspace_notes")
+        .select("id, title, content, color, created_at, updated_at")
+        .eq("workspace_id", workspaceId)
+        .order("updated_at", { ascending: false });
+      if (!alive) return;
+      if (error) {
+        setNotesError(error.message);
+        setNotesLoading(false);
+        return;
+      }
+      setWorkspaceNotes((data ?? []) as WorkspaceNote[]);
+      setNotesError("");
+      setNotesLoading(false);
+    };
+    void loadWorkspaceNotes();
+    const channel = supabase
+      .channel(`workspace-notes-${workspaceId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "workspace_notes", filter: `workspace_id=eq.${workspaceId}` }, () => {
+        void loadWorkspaceNotes();
+      })
+      .subscribe();
+    return () => { alive = false; void supabase!.removeChannel(channel); };
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (!selectedWorkspaceNote) {
+      setNoteTitleDraft("");
+      setNoteContentDraft("");
+      setNoteColorDraft("#F6EBCB");
+      return;
+    }
+    setNoteTitleDraft(selectedWorkspaceNote.title);
+    setNoteContentDraft(selectedWorkspaceNote.content);
+    setNoteColorDraft(selectedWorkspaceNote.color);
+  }, [selectedNoteId, selectedWorkspaceNote?.updated_at]);
+
+  const createWorkspaceNote = async () => {
+    if (!supabase || noteBusy) return;
+    setNoteBusy(true);
+    setNotesError("");
+    const { data: userData } = await supabase.auth.getUser();
+    if (!userData.user) {
+      setNotesError("Não foi possível identificar a tua conta.");
+      setNoteBusy(false);
+      return;
+    }
+    const { data, error } = await supabase
+      .from("workspace_notes")
+      .insert({ workspace_id: workspaceId, title: "Nota sem título", content: "", color: "#F6EBCB", created_by: userData.user.id, updated_by: userData.user.id })
+      .select("id, title, content, color, created_at, updated_at")
+      .single();
+    setNoteBusy(false);
+    if (error || !data) {
+      setNotesError(error?.message ?? "Não foi possível criar a nota.");
+      return;
+    }
+    setWorkspaceNotes((current) => [data as WorkspaceNote, ...current]);
+    setSelectedNoteId(data.id);
+    notify("Nota criada");
+  };
+
+  const saveWorkspaceNote = async () => {
+    if (!supabase || !selectedWorkspaceNote || noteBusy) return;
+    setNoteBusy(true);
+    setNotesError("");
+    const { data: userData } = await supabase.auth.getUser();
+    const { data, error } = await supabase
+      .from("workspace_notes")
+      .update({
+        title: noteTitleDraft.trim() || "Nota sem título",
+        content: noteContentDraft,
+        color: noteColorDraft,
+        updated_by: userData.user?.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", selectedWorkspaceNote.id)
+      .eq("workspace_id", workspaceId)
+      .select("id, title, content, color, created_at, updated_at")
+      .maybeSingle();
+    setNoteBusy(false);
+    if (error || !data) {
+      setNotesError(error?.message ?? "A nota não foi guardada. Verifica as permissões.");
+      return;
+    }
+    setWorkspaceNotes((current) => [data as WorkspaceNote, ...current.filter((note) => note.id !== data.id)]);
+    setNoteTitleDraft(data.title);
+    setNoteContentDraft(data.content);
+    notify("Nota guardada e partilhada");
+  };
+
+  const deleteWorkspaceNote = async () => {
+    if (!supabase || !selectedWorkspaceNote || noteBusy) return;
+    if (!window.confirm(`Eliminar a nota "${selectedWorkspaceNote.title}"? Esta ação não pode ser anulada.`)) return;
+    setNoteBusy(true);
+    const { data, error } = await supabase
+      .from("workspace_notes")
+      .delete()
+      .eq("id", selectedWorkspaceNote.id)
+      .eq("workspace_id", workspaceId)
+      .select("id")
+      .maybeSingle();
+    setNoteBusy(false);
+    if (error || !data) {
+      setNotesError(error?.message ?? "A nota não foi eliminada. Verifica as permissões.");
+      return;
+    }
+    setWorkspaceNotes((current) => current.filter((note) => note.id !== selectedWorkspaceNote.id));
+    setSelectedNoteId(null);
+    notify("Nota eliminada");
+  };
 
   const completedTasks = tasks.filter((task) => task.done).length;
   const visibleTasks = useMemo(() => {
@@ -595,7 +731,36 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
             </div>
           </section>
         )}
-        {!activePage && activeNav !== "Home" && activeNav !== "Tasks & Agenda" && (
+        {!activePage && activeNav === "Notes" && (
+          <section className="notes-page">
+            <div className="notes-page-heading">
+              <div><span className="eyebrow">GUARDAR O QUE IMPORTA</span><h1>As vossas notas <span>♡</span></h1><p>Ideias, listas e pequenos pensamentos, num só lugar partilhado.</p></div>
+              <button className="button-primary" onClick={() => void createWorkspaceNote()} disabled={noteBusy}><Plus size={16}/> Nova nota</button>
+            </div>
+            {notesError && <div className="notes-error" role="alert">{notesError}</div>}
+            <div className="notes-layout">
+              <aside className="notes-list-panel">
+                <div className="notes-list-heading"><strong>Notas guardadas</strong><span>{workspaceNotes.length}</span></div>
+                {notesLoading ? <p className="notes-empty">A carregar notas…</p> : workspaceNotes.length === 0 ? <div className="notes-empty"><StickyNote size={24}/><strong>Ainda não há notas</strong><span>Cria a primeira para começarem a guardar ideias.</span><button className="button-secondary" onClick={() => void createWorkspaceNote()}>Criar primeira nota</button></div> : workspaceNotes.map((note) => (
+                  <button key={note.id} className={`notes-list-item ${selectedNoteId === note.id ? "selected" : ""}`} onClick={() => setSelectedNoteId(note.id)}>
+                    <span className="notes-list-color" style={{ background: note.color }}/>
+                    <span className="notes-list-copy"><strong>{note.title || "Nota sem título"}</strong><small>{note.content.trim().slice(0, 76) || "Nota vazia"}</small></span>
+                  </button>
+                ))}
+              </aside>
+              <div className="notes-editor-panel">
+                {selectedWorkspaceNote ? <>
+                  <div className="notes-editor-toolbar"><span><StickyNote size={16}/> Editar nota</span><button className="notes-delete-button" onClick={() => void deleteWorkspaceNote()} disabled={noteBusy}><Trash2 size={15}/> Eliminar</button></div>
+                  <input className="notes-title-input" value={noteTitleDraft} onChange={(event) => setNoteTitleDraft(event.target.value)} maxLength={120} placeholder="Título da nota" aria-label="Título da nota"/>
+                  <div className="notes-color-options" aria-label="Cor da nota">{pageColors.map((color) => <button key={color.value} type="button" aria-label={color.name} title={color.name} className={`page-color-swatch ${noteColorDraft === color.value ? "selected" : ""}`} style={{ background: color.value }} onClick={() => setNoteColorDraft(color.value)}/>)}</div>
+                  <textarea className="notes-content-input" value={noteContentDraft} onChange={(event) => setNoteContentDraft(event.target.value)} placeholder="Escrevam aqui ideias, listas, planos ou qualquer coisa que queiram guardar…" aria-label="Conteúdo da nota"/>
+                  <div className="notes-editor-footer"><span>Partilhada entre as duas contas. Guarda para sincronizar as alterações.</span><button className="button-primary" onClick={() => void saveWorkspaceNote()} disabled={noteBusy}><Check size={15}/>{noteBusy ? "A guardar…" : "Guardar alterações"}</button></div>
+                </> : <div className="notes-editor-empty"><BookOpen size={28}/><strong>Escolhe uma nota</strong><span>Seleciona uma nota à esquerda ou cria uma nova para começar a escrever.</span></div>}
+              </div>
+            </div>
+          </section>
+        )}
+        {!activePage && activeNav !== "Home" && activeNav !== "Tasks & Agenda" && activeNav !== "Notes" && (
           <div className="section-preview">
             <div className="section-preview-icon"><Sparkles size={20}/></div>
             <div><span className="eyebrow">A SEGUIR</span><h2>{activeNav}</h2><p>Estamos a preparar este espaço. Para já, podes explorar o dashboard e experimentar os widgets disponíveis.</p></div>
