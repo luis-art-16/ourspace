@@ -217,6 +217,10 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
   const [tasks, setTasks] = useState<Task[]>([]);
   const [tasksLoading, setTasksLoading] = useState(true);
   const [newTask, setNewTask] = useState("");
+  const [newTaskDate, setNewTaskDate] = useState("");
+  const [newTaskTime, setNewTaskTime] = useState("");
+  const [newTaskTag, setNewTaskTag] = useState("Pessoal");
+  const [agendaFilter, setAgendaFilter] = useState<"all" | "pending" | "completed">("all");
   const [showAddTask, setShowAddTask] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -393,6 +397,15 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
   );
 };
 
+  const deleteTask = async (id: string) => {
+    if (!supabase) return;
+    const { data, error } = await supabase.from("tasks").delete().eq("id", id).eq("workspace_id", workspaceId).select("id").maybeSingle();
+    if (error) { notify(`Erro ao eliminar tarefa: ${error.message}`); return; }
+    if (!data) { notify("A tarefa não foi eliminada. Verifica as permissões."); return; }
+    setTasks((current) => current.filter((task) => task.id !== id));
+    notify("Tarefa eliminada");
+  };
+
   const addTask = async () => {
     const title = newTask.trim();
 
@@ -411,9 +424,9 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
       .insert({
         workspace_id: workspaceId,
         title,
-        time_label: "Sem data",
+        time_label: newTaskDate ? `${newTaskDate}${newTaskTime ? ` · ${newTaskTime}` : ""}` : newTaskTime ? newTaskTime : "Sem data",
         done: false,
-        tag: "Nova tarefa",
+        tag: newTaskTag,
         created_by: userData.user.id,
       })
       .select("id, title, time_label, done, tag")
@@ -437,6 +450,9 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
     ]);
 
     setNewTask("");
+    setNewTaskDate("");
+    setNewTaskTime("");
+    setNewTaskTag("Pessoal");
     setShowAddTask(false);
     notify("Tarefa guardada");
   };
@@ -543,7 +559,43 @@ function WorkspaceApp({ workspaceId, userEmail, onSignOut }: { workspaceId: stri
           </div>
         </header>
 
-        {!activePage && activeNav !== "Home" && (
+        {!activePage && activeNav === "Tasks & Agenda" && (
+          <section className="agenda-page">
+            <div className="agenda-page-heading">
+              <div><span className="eyebrow">ORGANIZAR O DIA A DIA</span><h1>Tasks & Agenda <span>♡</span></h1><p>Um plano partilhado, ao vosso ritmo.</p></div>
+              <button className="button-primary" onClick={() => setShowAddTask((current) => !current)}><Plus size={16}/>{showAddTask ? "Fechar formulário" : "Nova tarefa"}</button>
+            </div>
+            <div className="agenda-summary">
+              <div><span>Por fazer</span><strong>{tasks.filter((task) => !task.done).length.toString().padStart(2, "0")}</strong></div>
+              <div><span>Concluídas</span><strong>{tasks.filter((task) => task.done).length.toString().padStart(2, "0")}</strong></div>
+              <div><span>Total partilhado</span><strong>{tasks.length.toString().padStart(2, "0")}</strong></div>
+            </div>
+            {showAddTask && <form className="agenda-add-form" onSubmit={(event) => { event.preventDefault(); void addTask(); }}>
+              <label>O que precisam de fazer?<input autoFocus value={newTask} onChange={(event) => setNewTask(event.target.value)} placeholder="Ex.: Reservar restaurante" required maxLength={160}/></label>
+              <div className="agenda-form-row">
+                <label>Data<input type="date" value={newTaskDate} onChange={(event) => setNewTaskDate(event.target.value)}/></label>
+                <label>Hora<input type="time" value={newTaskTime} onChange={(event) => setNewTaskTime(event.target.value)}/></label>
+                <label>Categoria<select value={newTaskTag} onChange={(event) => setNewTaskTag(event.target.value)}><option>Pessoal</option><option>Casa</option><option>Viagens</option><option>Finanças</option><option>Studio</option><option>Outro</option></select></label>
+              </div>
+              <div className="agenda-form-actions"><span>As tarefas ficam guardadas e sincronizadas entre as duas contas.</span><button className="button-primary" type="submit"><Check size={15}/> Guardar tarefa</button></div>
+            </form>}
+            <div className="agenda-list-heading"><div><span className="eyebrow">A VOSSA LISTA</span><h2>Tarefas partilhadas</h2></div><div className="agenda-filters">
+              <button className={agendaFilter === "all" ? "selected" : ""} onClick={() => setAgendaFilter("all")}>Todas</button>
+              <button className={agendaFilter === "pending" ? "selected" : ""} onClick={() => setAgendaFilter("pending")}>Por fazer</button>
+              <button className={agendaFilter === "completed" ? "selected" : ""} onClick={() => setAgendaFilter("completed")}>Concluídas</button>
+            </div></div>
+            <div className="agenda-task-list">
+              {tasksLoading ? <p className="agenda-empty">A carregar tarefas…</p> : tasks.filter((task) => agendaFilter === "all" || (agendaFilter === "pending" ? !task.done : task.done)).length === 0 ? <p className="agenda-empty">Ainda não há tarefas nesta lista. Podem criar uma acima.</p> : tasks.filter((task) => agendaFilter === "all" || (agendaFilter === "pending" ? !task.done : task.done)).map((task) => (
+                <div className={`agenda-task-row ${task.done ? "is-done" : ""}`} key={task.id}>
+                  <button className={`task-checkbox ${task.done ? "checked" : ""}`} aria-label={task.done ? "Marcar por fazer" : "Concluir tarefa"} onClick={() => void toggleTask(task.id)}>{task.done && <Check size={13}/>}</button>
+                  <div className="agenda-task-copy"><strong>{task.title}</strong><div><span><Clock3 size={13}/>{task.time || "Sem data"}</span>{task.tag && <span className="agenda-category">{task.tag}</span>}</div></div>
+                  <button className="agenda-delete-button" aria-label={`Eliminar tarefa ${task.title}`} title="Eliminar tarefa" onClick={() => void deleteTask(task.id)}><Trash2 size={16}/></button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        {!activePage && activeNav !== "Home" && activeNav !== "Tasks & Agenda" && (
           <div className="section-preview">
             <div className="section-preview-icon"><Sparkles size={20}/></div>
             <div><span className="eyebrow">A SEGUIR</span><h2>{activeNav}</h2><p>Estamos a preparar este espaço. Para já, podes explorar o dashboard e experimentar os widgets disponíveis.</p></div>
