@@ -21,7 +21,7 @@ type Task = {
 };
 
 type NavItem = { label: string; icon: typeof LayoutDashboard; group?: string };
-type CustomPage = { id: string; title: string; icon: string; color: string; quote: string; content: string; parent_id?: string | null; cover_image_path?: string | null; cover_position_x: number; cover_position_y: number; coverImageUrl?: string | null }; 
+type CustomPage = { id: string; title: string; icon: string; color: string; quote: string; content: string; parent_id?: string | null; cover_image_path?: string | null; cover_position_x?: number; cover_position_y?: number; coverImageUrl?: string | null }; 
 const pageColors = [
   { name: "Cream", value: "#FAF7F0" }, { name: "Blush", value: "#F3DDE1" },
   { name: "Sage", value: "#DDE8D9" }, { name: "Lavender", value: "#E8E1F3" },
